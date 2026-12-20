@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, CircleCheck, FileText, LoaderCircle, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, CircleCheck, Copy, FileText, LoaderCircle, RefreshCw } from 'lucide-react';
 
 import { listBrokenLinks, type BrokenLink } from '@/api';
 import { InlineFeedback } from '@/components/ui/inline-feedback';
@@ -17,6 +17,44 @@ interface LinksViewProps {
   workspaceSlug: string;
   pages: LinkablePage[];
   onOpenPage: (path: string) => void;
+}
+
+function CopyPath({ path }: { path: string }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'manual'>('idle');
+  useEffect(() => {
+    if (state !== 'copied') return;
+    const timer = window.setTimeout(() => setState('idle'), 2200);
+    return () => window.clearTimeout(timer);
+  }, [state]);
+  const copy = async () => {
+    setState('copying');
+    try {
+      await navigator.clipboard.writeText(path);
+      setState('copied');
+    } catch {
+      setState('manual');
+    }
+  };
+  if (state === 'manual') {
+    return (
+      <input
+        readOnly
+        aria-label={t('Select and copy this path')}
+        className="min-w-0 max-w-full rounded border border-border bg-transparent px-1 text-meta"
+        value={path}
+        onFocus={(e) => e.currentTarget.select()}
+      />
+    );
+  }
+  return (
+    <>
+      <ViewIconButton label={t('Copy path to {path}', { path })} disabled={state === 'copying'} onClick={() => { void copy(); }}>
+        <Copy size={13} aria-hidden />
+      </ViewIconButton>
+      {state === 'copied' && <span role="status" className="text-meta text-green">{t('Path copied')}</span>}
+    </>
+  );
 }
 
 function BrokenTarget({ target, sourcePath, pages, onOpenPage }: Pick<LinksViewProps, 'pages' | 'onOpenPage'> & {
@@ -47,10 +85,13 @@ function BrokenTarget({ target, sourcePath, pages, onOpenPage }: Pick<LinksViewP
         <div className="grid justify-items-start gap-1 py-1 pl-3.5" aria-live="polite">
           {paths.length === 0 && <span className="text-meta">{t('No similar pages in this Space.')}</span>}
           {paths.map((path) => (
-            <button key={path} type="button" onClick={() => onOpenPage(path)} className="inline-flex items-center gap-1 text-left text-accent hover:underline [overflow-wrap:anywhere]">
-              <ArrowUpRight size={13} aria-hidden className="shrink-0" />
-              {path}
-            </button>
+            <div key={path} className="flex min-w-0 flex-wrap items-center gap-x-1">
+              <button type="button" onClick={() => onOpenPage(path)} className="inline-flex min-w-0 items-center gap-1 text-left text-accent hover:underline [overflow-wrap:anywhere]">
+                <ArrowUpRight size={13} aria-hidden className="shrink-0" />
+                {path}
+              </button>
+              <CopyPath path={path} />
+            </div>
           ))}
         </div>
       )}

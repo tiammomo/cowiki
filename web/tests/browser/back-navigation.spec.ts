@@ -53,9 +53,23 @@ test('a broken link offers similar pages to inspect in the active Space', async 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.click();
   await expect(candidate).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (value: string) => { document.body.dataset.copied = value; } },
+    });
+  });
+  await page.getByRole('button', { name: 'Copy path to Rust ownership.md' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'Rust ownership.md');
+  await expect(page.getByRole('status').filter({ hasText: 'Path copied' })).toBeVisible();
   await toggle.click();
   await expect(candidate).toHaveCount(0);
   await toggle.click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  });
+  await page.getByRole('button', { name: 'Copy path to Rust ownership.md' }).click();
+  await expect(page.getByRole('textbox', { name: 'Select and copy this path' })).toHaveValue('Rust ownership.md');
   await candidate.click();
   await expect(page.locator('.prose')).toContainText('Moves and borrows.');
 });

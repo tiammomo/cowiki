@@ -74,8 +74,10 @@ Legend: ✅ supported · 👁 shown, not specially handled · ⏳ planned · ✖
 
 On desktop, open **Broken links** from Home and select **Find similar pages**
 beside a missing target. CoWiki compares the name with Markdown filenames and
-page titles in the current Space. Select a suggested path to inspect the page.
-The original link stays unchanged until you edit the source page.
+page titles in the current Space. Select a suggested path to inspect the page
+or use its copy button to copy the exact Space-relative path, including the
+file extension. If clipboard access is unavailable, select the path in the
+text field and copy it manually. The original link stays unchanged until you edit the source page.
 
 ## Logseq syntax (read for compatibility)
 
