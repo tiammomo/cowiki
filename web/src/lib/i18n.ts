@@ -382,6 +382,9 @@ export const ZH_CN = {
   'Could not inspect links': '无法检查链接',
   'No broken links.': '没有断链。',
   'Needs attention': '需要处理',
+  'Find similar pages': '查找相似页面',
+  'Find similar pages for {target}': '查找与 {target} 相似的页面',
+  'No similar pages in this Space.': '当前空间没有相似页面。',
 
   // Search
   'Search': '搜索',

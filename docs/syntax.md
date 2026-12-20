@@ -72,6 +72,11 @@ Legend: ✅ supported · 👁 shown, not specially handled · ⏳ planned · ✖
 | Excalidraw drawings (`.excalidraw.md`) | ✅ | Read-only view. |
 | Canvas (`.canvas`) | ✖ | |
 
+On desktop, open **Broken links** from Home and select **Find similar pages**
+beside a missing target. CoWiki compares the name with Markdown filenames and
+page titles in the current Space. Select a suggested path to inspect the page.
+The original link stays unchanged until you edit the source page.
+
 ## Logseq syntax (read for compatibility)
 
 | Syntax | Status | Notes |

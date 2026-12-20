@@ -6,6 +6,7 @@ import {
   brokenLinkSummary,
   groupBrokenLinks,
   linkDiagnosticsMode,
+  suggestPagePaths,
 } from '../src/lib/link-diagnostics.ts';
 
 const localApi = readFileSync(new URL('../src/local-api.ts', import.meta.url), 'utf8');
@@ -64,4 +65,24 @@ test('the local-only Broken links view refreshes on demand and window focus with
 test('Links avoids a route that cannot be restored after reload', () => {
   assert.doesNotMatch(mainLayout, /navigate\(`\/\$\{owner\}\/\$\{activeWorkspace\.slug\}\/links`\)/);
   assert.match(mainLayout, /case 'links':[\s\S]*?navigate\('\/', \{ replace: true \}\)/);
+});
+
+test('suggestions prefer similar visible Markdown pages and keep full paths for duplicate names', () => {
+  const pages = [
+    { path: 'intro.md', title: '新手指南' },
+    { path: 'b/新手指南.md' }, { path: 'a/新手指南.md' },
+    { path: 'c/guide.md', title: '新手指南' }, { path: 'd/新手指南.md' },
+    { path: 'log.md', title: '新手指难' }, { path: '.private/新手指难.md' },
+    { path: '新手指难.html', title: '新手指难' },
+  ];
+  assert.deepEqual(suggestPagePaths('old/新手指难.md', pages, 'intro.md'),
+    ['a/新手指南.md', 'b/新手指南.md', 'c/guide.md']);
+  assert.deepEqual(suggestPagePaths('completely unrelated', pages, 'intro.md'), []);
+  assert.deepEqual(suggestPagePaths('新手指南', pages.slice(0, 1), 'intro.md'), []);
+});
+
+test('suggestions compare normalized names without changing the path used to open a page', () => {
+  const pages = [{ path: 'Cafe.md' }, { path: 'notes/Café.MD' }, { path: 'manual.md', title: 'Rust ownership' }];
+  assert.deepEqual(suggestPagePaths('CAFE\u0301', pages, 'readme.md'), ['notes/Café.MD', 'Cafe.md']);
+  assert.deepEqual(suggestPagePaths('rust ownershp', pages, 'readme.md'), ['manual.md']);
 });

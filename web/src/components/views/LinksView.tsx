@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleCheck, FileText, LoaderCircle, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, CircleCheck, FileText, LoaderCircle, RefreshCw } from 'lucide-react';
 
 import { listBrokenLinks, type BrokenLink } from '@/api';
 import { InlineFeedback } from '@/components/ui/inline-feedback';
@@ -8,15 +8,57 @@ import {
   brokenLinkSummary,
   groupBrokenLinks,
   linkDiagnosticsMode,
+  suggestPagePaths,
 } from '@/lib/link-diagnostics';
+import type { LinkablePage } from '@/lib/wikilinks';
 import { useI18n } from '@/lib/I18nContext';
 
 interface LinksViewProps {
   workspaceSlug: string;
+  pages: LinkablePage[];
   onOpenPage: (path: string) => void;
 }
 
-export function LinksView({ workspaceSlug, onOpenPage }: LinksViewProps) {
+function BrokenTarget({ target, sourcePath, pages, onOpenPage }: Pick<LinksViewProps, 'pages' | 'onOpenPage'> & {
+  target: string;
+  sourcePath: string;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const paths = useMemo(() => expanded ? suggestPagePaths(target, pages, sourcePath) : [],
+    [expanded, target, pages, sourcePath]);
+  return (
+    <li className="min-w-0 text-small text-text-secondary">
+      <div className="flex flex-wrap items-center gap-x-2">
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red" />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{target}</span>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-label={t('Find similar pages for {target}', { target })}
+          onClick={() => setExpanded(!expanded)}
+          className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-meta font-medium text-accent hover:bg-accent-soft"
+        >
+          {t('Find similar pages')}
+          <ChevronDown size={12} aria-hidden className={expanded ? 'rotate-180' : undefined} />
+        </button>
+      </div>
+      {expanded && (
+        <div className="grid justify-items-start gap-1 py-1 pl-3.5" aria-live="polite">
+          {paths.length === 0 && <span className="text-meta">{t('No similar pages in this Space.')}</span>}
+          {paths.map((path) => (
+            <button key={path} type="button" onClick={() => onOpenPage(path)} className="inline-flex items-center gap-1 text-left text-accent hover:underline [overflow-wrap:anywhere]">
+              <ArrowUpRight size={13} aria-hidden className="shrink-0" />
+              {path}
+            </button>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function LinksView({ workspaceSlug, pages, onOpenPage }: LinksViewProps) {
   const { t } = useI18n();
   const [links, setLinks] = useState<BrokenLink[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,10 +146,7 @@ export function LinksView({ workspaceSlug, onOpenPage }: LinksViewProps) {
                 </button>
                 <ul aria-label={`Missing pages linked from ${group.sourceTitle || group.sourcePath}`} className="m-0 grid list-none gap-0.5 p-0 pl-[34px]">
                   {group.targets.map((target) => (
-                    <li key={target} className="flex min-w-0 items-center gap-2 text-small text-text-secondary">
-                      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red" />
-                      <span className="min-w-0 break-words">{target}</span>
-                    </li>
+                    <BrokenTarget key={target} target={target} sourcePath={group.sourcePath} pages={pages} onOpenPage={onOpenPage} />
                   ))}
                 </ul>
               </li>

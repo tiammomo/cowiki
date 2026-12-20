@@ -18,13 +18,16 @@ const files = new Map<string, string>([
   ['Rust ownership', '---\ntype: Note\ntitle: Rust ownership\n---\n\n# Rust ownership\n\nMoves and borrows.\n'],
 ]);
 
-async function desktop(page: Page) {
+async function desktop(page: Page, broken = false) {
   const space = { name: 'My Space', slug: 'personal', id: 'personal', visibility: 'private', role: 'owner', localPath: '/Users/me/cowiki/personal' };
   const meta = (slug: string) => ({ slug, path: slug + '.md', title: slug, summary: '', branch: 'main', kind: 'page', children: [] });
   await page.route('**/*', (route) => route.request().url().startsWith(origin) ? route.continue() : route.abort());
   await page.exposeFunction('fixtureInvoke', async (cmd: string, args: Record<string, unknown>) => {
     switch (cmd) {
       case 'local_list_spaces': return [space];
+      case 'local_list_broken_links': return broken
+        ? [{ source_path: 'Welcome.md', source_title: 'Welcome', target: 'Rust ownershp.md' }]
+        : [];
       case 'local_list_pages': return Array.from(files.keys(), meta);
       case 'local_get_page': return { ...meta(String(args.pageSlug)), body: files.get(String(args.pageSlug)) ?? '' };
       case 'local_read_space_config': return { features: { modules: { journal: true, tasks: true, flashcards: true }, journal: { format: 'YYYY-MM-DD', folder: 'journal', template: null } } };
@@ -40,6 +43,22 @@ async function desktop(page: Page) {
     localStorage.setItem('cowiki.personal.preferences', JSON.stringify({ autoCheckpoint: false }));
   });
 }
+
+test('a broken link offers similar pages to inspect in the active Space', async ({ page }) => {
+  await desktop(page, true);
+  await page.goto(origin);
+  await page.getByRole('navigation', { name: 'Needs you' }).getByRole('button', { name: /broken link/ }).click();
+  const toggle = page.getByRole('button', { name: /Find similar pages/ });
+  const candidate = page.getByRole('button', { name: 'Rust ownership.md', exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(candidate).toBeVisible();
+  await toggle.click();
+  await expect(candidate).toHaveCount(0);
+  await toggle.click();
+  await candidate.click();
+  await expect(page.locator('.prose')).toContainText('Moves and borrows.');
+});
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 

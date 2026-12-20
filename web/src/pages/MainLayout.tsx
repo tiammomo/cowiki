@@ -2202,6 +2202,8 @@ export function MainLayout() {
                 </div>
               ) : activeView?.kind === 'links' && activeWorkspace ? (
                 <LinksView
+                  key={activeWorkspace.id}
+                  pages={activeFlatPages}
                   workspaceSlug={activeWorkspace.slug}
                   onOpenPage={(path) => selectPage(activeWorkspace, conceptIdFromPath(path), path)}
                 />
