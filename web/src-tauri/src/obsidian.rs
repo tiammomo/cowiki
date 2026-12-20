@@ -222,13 +222,10 @@ fn analyse_markdown(
         {
             report.block_ids += 1;
         }
-        let mut search = line;
-        while let Some(start) = search.find("[[") {
-            let after = &search[start + 2..];
-            let Some(end) = after.find("]]") else { break };
-            let target = &after[..end];
+        for span in crate::knowledge_index::wikilink_spans(line) {
+            let target = &line[span.start + 2..span.end - 2];
             report.wikilinks += 1;
-            if start > 0 && search[..start].ends_with('!') {
+            if line[..span.start].ends_with('!') {
                 report.embeds += 1;
             }
             if let Some((_, fragment)) =
@@ -247,7 +244,6 @@ fn analyse_markdown(
                     format!("{relative}: [[{target}]]"),
                 );
             }
-            search = &after[end + 2..];
         }
         report.markdown_links += line.matches("](").count();
         report.tags += line
@@ -692,6 +688,20 @@ mod tests {
         std::fs::write(root.join("attachments/diagram.png"), [0u8, 1, 2]).unwrap();
         std::fs::write(root.join("board.canvas"), "{}").unwrap();
         dir
+    }
+
+    #[test]
+    fn escaped_wikilinks_are_not_import_warnings() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Guide.md"),
+            r"\[[Missing#Heading]] \\[[Guide]]",
+        )
+        .unwrap();
+        let report = scan_vault(dir.path()).unwrap();
+        assert_eq!(report.wikilinks, 1);
+        assert_eq!(report.heading_links, 0);
+        assert_eq!(report.unresolved_links, 0);
     }
 
     #[test]

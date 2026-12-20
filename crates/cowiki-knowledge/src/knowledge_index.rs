@@ -610,6 +610,28 @@ pub fn rebuild_links(connection: &mut Connection, space_id: &str) -> Result<(), 
         .execute("DELETE FROM page_links WHERE space_id = ?1", [space_id])
         .map_err(|e| e.to_string())?;
     for (source_path, body) in pages {
+        // Older indexes also recorded escaped examples as section-level edges.
+        // Refresh only affected pages, keeping their cached embeddings intact.
+        if body.contains(r"\[[") {
+            let mut units = transaction.prepare(
+                "SELECT unit_id, body FROM knowledge_units WHERE space_id = ?1 AND page_path = ?2",
+            ).map_err(|e| e.to_string())?;
+            let rows = units
+                .query_map(params![space_id, source_path], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| e.to_string())?;
+            transaction
+                .execute(
+                    "DELETE FROM unit_links WHERE space_id = ?1 AND source_path = ?2",
+                    params![space_id, source_path],
+                )
+                .map_err(|e| e.to_string())?;
+            for row in rows {
+                let (unit_id, content) = row.map_err(|e| e.to_string())?;
+                index_unit_links(&transaction, space_id, &unit_id, &source_path, &content)?;
+            }
+        }
         for (target, kind) in extract_links(&body, &source_path) {
             transaction
                 .execute(
@@ -621,6 +643,25 @@ pub fn rebuild_links(connection: &mut Connection, space_id: &str) -> Result<(), 
         }
     }
     transaction.commit().map_err(|e| e.to_string())
+}
+
+fn index_unit_links(
+    connection: &Connection,
+    space_id: &str,
+    unit_id: &str,
+    source_path: &str,
+    body: &str,
+) -> Result<(), String> {
+    for (target, anchor, kind) in extract_links_with_anchors(body, source_path) {
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO unit_links (space_id, source_unit_id, source_path, target, target_anchor, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![space_id, unit_id, source_path, target, anchor, kind as i64],
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 pub fn index_stats(connection: &Connection, space_id: &str) -> Result<IndexStats, String> {
@@ -849,15 +890,7 @@ fn index_file_in(
                     )
                     .map_err(|e| e.to_string())?;
 
-                for (target, anchor, kind) in extract_links_with_anchors(&chunk.body, &relative) {
-                    connection
-                        .execute(
-                            "INSERT OR IGNORE INTO unit_links (space_id, source_unit_id, source_path, target, target_anchor, kind)
-                             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                            params![space_id, chunk.unit_id, relative, target, anchor, kind as i64],
-                        )
-                        .map_err(|e| e.to_string())?;
-                }
+                index_unit_links(connection, space_id, &chunk.unit_id, &relative, &chunk.body)?;
             }
         }
     }
@@ -2698,34 +2731,48 @@ fn extract_link_anchor(raw_target: &str) -> Option<String> {
     }
 }
 
+/// Byte ranges including the brackets, shared by the index, vault scan and
+/// rename edits. A paired backslash is literal, so only odd runs escape [[.
+pub fn wikilink_spans(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    let mut cursor = 0;
+    std::iter::from_fn(move || loop {
+        let start = cursor + text[cursor..].find("[[")?;
+        cursor = start + 2;
+        let slashes = text.as_bytes()[..start]
+            .iter()
+            .rev()
+            .take_while(|&&byte| byte == b'\\')
+            .count();
+        if slashes % 2 == 1 {
+            continue;
+        }
+        let end = cursor + text[cursor..].find("]]")?;
+        cursor = end + 2;
+        if !text[start..end].contains('\n') {
+            return Some(start..cursor);
+        }
+    })
+}
+
 fn extract_wikilinks_with_anchors(
     text: &str,
     excluded: &[Range<usize>],
 ) -> Vec<(Range<usize>, String, Option<String>)> {
     let mut links = Vec::new();
-    let mut cursor = 0;
-    while let Some(relative_start) = text[cursor..].find("[[") {
-        let start = cursor + relative_start;
-        let content_start = start + 2;
-        let Some(relative_end) = text[content_start..].find("]]") else {
-            break;
-        };
-        let content_end = content_start + relative_end;
-        let span = start..content_end + 2;
-        let raw = &text[content_start..content_end];
-        if !raw.contains('\n') && !excluded.iter().any(|range| ranges_overlap(&span, range)) {
-            // Inside tables Obsidian escapes the alias pipe: [[Note\\|alias]].
-            let raw_target = raw
-                .split('|')
-                .next()
-                .unwrap_or_default()
-                .trim_end_matches('\\');
-            if let Some(target) = resolve_wikilink_target(raw_target) {
-                let anchor = extract_link_anchor(raw_target);
-                links.push((span.clone(), target, anchor));
-            }
+    for span in wikilink_spans(text) {
+        if excluded.iter().any(|range| ranges_overlap(&span, range)) {
+            continue;
         }
-        cursor = span.end;
+        let raw = &text[span.start + 2..span.end - 2];
+        // Inside tables Obsidian escapes the alias pipe: [[Note\|alias]].
+        let raw_target = raw
+            .split('|')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('\\');
+        if let Some(target) = resolve_wikilink_target(raw_target) {
+            links.push((span, target, extract_link_anchor(raw_target)));
+        }
     }
     links
 }
@@ -2973,6 +3020,56 @@ mod tests {
         let mut conn = Connection::open_in_memory().unwrap();
         initialize(&mut conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn escaped_wikilinks_do_not_create_edges_or_hide_real_links() {
+        let body = r"例子 \[[Example]] \\\[[Literal]] \\[[Real#Plan|alias]] ![[Embed]]";
+        assert_eq!(
+            extract_links_with_anchors(body, "Guide.md"),
+            vec![
+                ("Real.md".into(), Some("Plan".into()), LinkKind::Wiki),
+                ("Embed.md".into(), None, LinkKind::Wiki),
+            ]
+        );
+    }
+
+    #[test]
+    fn rebuilding_links_removes_previously_indexed_examples_without_losing_anchors() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(
+            root.join("Guide.md"),
+            r"# Guide
+
+\[[Example]] and [[Real#Plan]]",
+        )
+        .unwrap();
+        let mut db = open_memory_db();
+        rebuild_space(&mut db, "test", root).unwrap();
+        let before = index_stats(&db, "test").unwrap();
+        assert_eq!(before.unit_links, 1);
+        assert!(before.cached_embeddings > 0);
+        db.execute_batch(
+            "INSERT INTO unit_links (space_id,source_unit_id,source_path,target,kind)
+             SELECT space_id,source_unit_id,source_path,'Example.md',kind FROM unit_links;
+             INSERT INTO page_links (space_id,source_path,target,kind)
+             VALUES ('test','Guide.md','Example.md',1);",
+        )
+        .unwrap();
+        rebuild_links(&mut db, "test").unwrap();
+        let stats = index_stats(&db, "test").unwrap();
+        assert_eq!(stats.unit_links, 1);
+        assert_eq!(stats.page_links, 1);
+        assert_eq!(stats.cached_embeddings, before.cached_embeddings);
+        let anchor: String = db
+            .query_row(
+                "SELECT target_anchor FROM unit_links WHERE target='Real.md'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(anchor, "Plan");
     }
 
     #[test]

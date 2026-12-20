@@ -7,7 +7,7 @@
 //! references and aliases; Markdown links keep their fragment and encoding.
 
 use crate::knowledge_index::{
-    code_ranges, resolve_markdown_target, resolve_wikilink_target, FileIndex,
+    code_ranges, resolve_markdown_target, resolve_wikilink_target, wikilink_spans, FileIndex,
 };
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use std::ops::Range;
@@ -116,22 +116,15 @@ fn rewrite_page(
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
 
     // Wikilinks and embeds: [[target#fragment|alias]]
-    let mut cursor = 0;
-    while let Some(found) = body[cursor..].find("[[") {
-        let start = cursor + found + 2;
-        let Some(length) = body[start..].find("]]") else {
-            break;
-        };
-        let inner = start..start + length;
-        cursor = inner.end + 2;
-        let raw = &body[inner.clone()];
-        if raw.contains('\n')
-            || excluded
-                .iter()
-                .any(|code| code.start < inner.end && inner.start < code.end)
+    for span in wikilink_spans(body) {
+        if excluded
+            .iter()
+            .any(|code| code.start < span.end && span.start < code.end)
         {
             continue;
         }
+        let inner = span.start + 2..span.end - 2;
+        let raw = &body[inner.clone()];
         let (target_part, alias) = match raw.split_once('|') {
             Some((target, alias)) => (target, Some(alias)),
             None => (raw, None),
@@ -308,6 +301,17 @@ mod tests {
             &index(after),
         )
         .unwrap_or_else(|| body.to_string())
+    }
+
+    #[test]
+    fn escaped_wikilinks_are_literal_during_renames() {
+        let before = ["Old.md", "Guide.md"];
+        let after = ["New.md", "Guide.md"];
+        let body = r"例子 \[[Old#Heading|alias]] \\\[[Old]] 跳转 \\[[Old]] [[Old]] ![[Old]]";
+        assert_eq!(
+            rewrite(body, "Guide.md", "Old.md", "New.md", &before, &after),
+            r"例子 \[[Old#Heading|alias]] \\\[[Old]] 跳转 \\[[New]] [[New]] ![[New]]"
+        );
     }
 
     #[test]

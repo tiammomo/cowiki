@@ -58,6 +58,7 @@ Legend: ✅ supported · 👁 shown, not specially handled · ⏳ planned · ✖
 | Syntax | Status | Notes |
 | --- | --- | --- |
 | `[[Page]]`, `[[folder/Page]]` | ✅ | Resolved like Obsidian: by file name anywhere; a file next to the linking page wins, then the shortest path. |
+| `\[[Page]]` | ✅ | Shows `[[Page]]` as literal text. It creates no backlink or import warning and stays unchanged when the page is renamed. |
 | `[[Page\|alias]]` | ✅ | Shows the alias. |
 | `[[Page#Heading]]`, `[[Page#^block]]` | ✅ | Opens the page; jumping to the heading or block is ⏳. |
 | `![[image.png]]`, `![[image.png\|300]]` | ✅ | Images from the Space's attachments. |

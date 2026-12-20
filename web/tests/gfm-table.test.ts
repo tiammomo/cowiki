@@ -52,3 +52,11 @@ test('tokenizeCell handles inline code, emphasis, links and wikilinks', () => {
     { kind: 'link', label: 'web', href: 'https://example.com' },
   ]);
 });
+
+test('table examples with escaped brackets do not turn into navigation', () => {
+  assert.deepEqual(tokenizeCell(String.raw`\[[Literal]] and \\[[Real]]`), [
+    { kind: 'text', text: '[[Literal]]' },
+    { kind: 'text', text: ' and \\' },
+    { kind: 'wikilink', target: 'Real', label: 'Real' },
+  ]);
+});

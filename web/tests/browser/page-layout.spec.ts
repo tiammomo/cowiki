@@ -214,3 +214,15 @@ test('a journal day is written in place without moving', async ({ page }) => {
   }
   await page.screenshot({ path: test.info().outputPath('journals-edit.png') });
 });
+
+test('escaped wiki examples stay literal beside navigable links in the reader and editor', async ({ page }) => {
+  await setup(page, 'Example \\[[Literal]] and [[Real]].\n\nEdit here.\n\n| Notes |\n| --- |\n| \\[[Table]] and [[Real]] |\n', [['Real', '# Real']]);
+  await page.goto(origin + '/personal/Doc');
+  const article = page.locator('article');
+  await expect(article).toContainText('Example [[Literal]] and Real.');
+  await expect(article.locator('td')).toContainText('[[Table]] and Real');
+  await expect(article.locator('.wikilink')).toHaveText(['Real', 'Real']);
+  await article.getByText('Edit here.').click();
+  await expect(page.locator('.cm-content .cm-lp-wikilink')).toHaveCount(2);
+  await expect(page.locator('.cm-content .cm-lp-wikilink')).toHaveText(['Real', 'Real']);
+});

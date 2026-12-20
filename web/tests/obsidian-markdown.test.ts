@@ -84,3 +84,11 @@ test('Logseq card properties are hidden and cloze text is shown', () => {
     'status:: draft',
   ].join('\n'));
 });
+
+test('escaped wikilinks stay literal, paired backslashes leave a live link', () => {
+  const body = String.raw`例子 \[[Note|alias]] \\\[[Other]] \\[[Real]] and [[Next]]`;
+  assert.equal(
+    obsidianToReaderMarkdown(body),
+    String.raw`例子 \[[Note|alias]] \\\[[Other]] \\` + `[Real](${wikilinkHref('Real')}) and [Next](${wikilinkHref('Next')})`,
+  );
+});

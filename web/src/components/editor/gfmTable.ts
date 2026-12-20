@@ -4,6 +4,8 @@
  * outside the table, and maps cell clicks back to the matching source offset.
  */
 
+import { isEscaped } from '../../lib/markdown-escapes.ts';
+
 export type TableAlign = 'left' | 'center' | 'right' | null;
 
 export interface ParsedTable {
@@ -48,12 +50,6 @@ function splitRow(line: string): CellSlice[] {
     cellFrom = i + 1;
   }
   return cells;
-}
-
-function isEscaped(text: string, index: number): boolean {
-  let slashes = 0;
-  for (let i = index - 1; i >= 0 && text[i] === '\\'; i--) slashes++;
-  return slashes % 2 === 1;
 }
 
 function parseDelimiterCell(cell: string): TableAlign | false {
@@ -124,9 +120,17 @@ export function tokenizeCell(text: string): InlineToken[] {
   const regex = new RegExp(INLINE_SOURCE, 'g');
   let last = 0;
   for (let match = regex.exec(text); match; match = regex.exec(text)) {
-    if (match.index > last) {
-      tokens.push({ kind: 'text', text: text.slice(last, match.index) });
+    let prefix = text.slice(last, match.index);
+    if (match[2] !== undefined) {
+      // Backslash pairs render as one. A remaining backslash escapes [[.
+      prefix = prefix.replace(/\\+$/, (run) => '\\'.repeat(Math.floor(run.length / 2)));
+      if (isEscaped(text, match.index)) {
+        tokens.push({ kind: 'text', text: prefix + match[0] });
+        last = match.index + match[0].length;
+        continue;
+      }
     }
+    if (prefix) tokens.push({ kind: 'text', text: prefix });
     if (match[1] !== undefined) {
       tokens.push({ kind: 'code', text: match[1] });
     } else if (match[2] !== undefined) {

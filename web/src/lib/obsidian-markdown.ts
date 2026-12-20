@@ -5,6 +5,7 @@
  * Every transform keeps the line count, so comment anchors and task toggles
  * that refer to source lines still line up with the file.
  */
+import { isEscaped } from './markdown-escapes.ts';
 import { isImagePath, parseWikilink } from './wikilinks.ts';
 import { CALLOUT_LINE, CALLOUT_SEP, calloutOf } from './callouts.ts';
 
@@ -34,7 +35,8 @@ function angleTarget(value: string): string {
 
 function convertInline(segment: string): string {
   let text = segment.replace(/%%.*?%%/g, '').replace(/\{\{cloze:?\s+(.*?)\}\}/g, '==$1==');
-  text = text.replace(/(!?)\[\[([^\]\n]+?)\]\]/g, (_match, bang: string, inner: string) => {
+  text = text.replace(/(!?)\[\[([^\]\n]+?)\]\]/g, (match, bang: string, inner: string, offset: number) => {
+    if (isEscaped(text, offset + bang.length)) return match;
     const target = parseWikilink(inner);
     const page = target.page;
     if (bang && page && isImagePath(page)) {
