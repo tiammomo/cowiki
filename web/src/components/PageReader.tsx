@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, type Ref, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, type Ref, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { C } from '@/lib/design';
@@ -12,6 +12,27 @@ import { remarkSoftBreaks } from '@/lib/remark-soft-breaks';
 
 const REMARK = [remarkGfm, remarkSoftBreaks];
 
+
+export type ReaderTarget = { line: number } | { heading: string };
+
+function headingKey(text: string) {
+  return text.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function lineElement(column: HTMLElement, line: number) {
+  const nodes = [...column.querySelectorAll<HTMLElement>('[data-source-line]')];
+  if (nodes.length === 0) return;
+  const exact = nodes.find((el) => Number(el.dataset.sourceLine) === line);
+  const containing = exact ?? nodes.find((el) => {
+    const start = Number(el.dataset.sourceLine);
+    const end = Number(el.dataset.endLine ?? start);
+    return start <= line && line <= end;
+  });
+  return containing ?? nodes.reduce((best, el) => (
+    Math.abs(Number(el.dataset.sourceLine) - line)
+      < Math.abs(Number(best.dataset.sourceLine) - line) ? el : best
+  ));
+}
 
 interface PageReaderProps {
   body: string;
@@ -38,8 +59,9 @@ interface PageReaderProps {
   onEditAt?: (click: RenderedClick | null, top: number) => void;
   /** Scroll position to open at, e.g. where the editor was when editing stopped. */
   initialScrollTop?: number;
-  /** 1-based line inside `body` to scroll to and briefly highlight (e.g. jumping from Tasks). */
-  targetLine?: { line: number; seq: number };
+  /** A 1-based task line or a visible heading requested by a wikilink. */
+  target?: ReaderTarget & { seq: number };
+  onHeadingIssue?: (heading: string, issue: 'missing' | 'ambiguous') => void;
 }
 
 export function PageReader({
@@ -58,7 +80,8 @@ export function PageReader({
   loadSource,
   onEditAt,
   initialScrollTop,
-  targetLine,
+  target,
+  onHeadingIssue,
 }: PageReaderProps) {
   const column = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -67,22 +90,28 @@ export function PageReader({
     // Only where the page opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const targetLineNum = targetLine?.line;
-  const targetSeq = targetLine?.seq;
+  const line = target && 'line' in target ? target.line : undefined;
+  const heading = target && 'heading' in target ? target.heading : undefined;
+  const targetSeq = target?.seq;
+  const reportIssue = useEffectEvent((name: string, issue: 'missing' | 'ambiguous') => {
+    onHeadingIssue?.(name, issue);
+  });
   useEffect(() => {
-    if (targetLineNum === undefined || !column.current) return;
-    const nodes = [...column.current.querySelectorAll<HTMLElement>('[data-source-line]')];
-    if (nodes.length === 0) return;
-    const exact = nodes.find((el) => Number(el.dataset.sourceLine) === targetLineNum);
-    const containing = exact ?? nodes.find((el) => {
-      const start = Number(el.dataset.sourceLine);
-      const end = Number(el.dataset.endLine ?? start);
-      return start <= targetLineNum && targetLineNum <= end;
-    });
-    const chosen = containing ?? nodes.reduce((best, el) => (
-      Math.abs(Number(el.dataset.sourceLine) - targetLineNum)
-        < Math.abs(Number(best.dataset.sourceLine) - targetLineNum) ? el : best
-    ));
+    if (!column.current) return;
+    let chosen: HTMLElement | undefined;
+    if (heading !== undefined) {
+      const wanted = headingKey(heading);
+      const matches = [...column.current.querySelectorAll<HTMLElement>('.doc-body :is(h1,h2,h3,h4,h5,h6)')]
+        .filter((node) => headingKey(node.textContent ?? '') === wanted);
+      if (matches.length !== 1) {
+        reportIssue(heading, matches.length ? 'ambiguous' : 'missing');
+        return;
+      }
+      chosen = matches[0];
+    } else if (line !== undefined) {
+      chosen = lineElement(column.current, line);
+    }
+    if (!chosen) return;
     chosen.scrollIntoView({ block: 'center' });
     chosen.classList.add('reader-target-line');
     const timer = window.setTimeout(() => chosen.classList.remove('reader-target-line'), 1600);
@@ -90,7 +119,7 @@ export function PageReader({
       window.clearTimeout(timer);
       chosen.classList.remove('reader-target-line');
     };
-  }, [targetLineNum, targetSeq, body]);
+  }, [line, heading, targetSeq, body]);
   const [lineageOpen, setLineageOpen] = useReaderLineagePanel();
   const lineageId = useId();
   const lineageTrigger = useRef<HTMLButtonElement>(null);

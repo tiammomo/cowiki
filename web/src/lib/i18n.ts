@@ -103,6 +103,8 @@ export const ZH_CN = {
   'Close Agent': '关闭智能体',
   'Source File': '源文件',
   'View original': '查看原文',
+  'More than one heading matches “{heading}”.': '有多个标题与“{heading}”匹配。',
+  'Heading “{heading}” was not found.': '未找到标题“{heading}”。',
   'This page does not exist in the selected version.': '此页面在所选版本中不存在。',
   'Viewing upstream “main”': '正在查看上游 “main” 版本',
   'Viewing {title} changes': '正在查看「{title}」的修改',

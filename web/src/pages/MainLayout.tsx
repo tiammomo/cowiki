@@ -54,7 +54,7 @@ import { LinksView } from '../components/views/LinksView';
 import { InviteDialog } from '../components/InviteDialog';
 import { PageEditor, type PageEditorHandle } from '../components/PageEditor';
 import { PageByline } from '../components/PageByline';
-import { PageReader } from '../components/PageReader';
+import { PageReader, type ReaderTarget } from '../components/PageReader';
 import { TransferDialog } from '../components/TransferDialog';
 import { NotificationsPage } from '../components/notifications/NotificationsPage';
 import { CloudNotificationsPage } from '../cloud/CloudNotificationsPage';
@@ -420,7 +420,7 @@ export function MainLayout() {
   const [editStart, setEditStart] = useState<{ path: string; cursor: number; top: number } | null>(null);
   // Where the editor was scrolled when editing stopped; the reader opens there.
   const [readerScroll, setReaderScroll] = useState<{ path: string; top: number } | null>(null);
-  const [readerTargetLine, setReaderTargetLine] = useState<{ path: string; line: number; seq: number } | null>(null);
+  const [readerTarget, setReaderTarget] = useState<(ReaderTarget & { path: string; seq: number }) | null>(null);
   const readerTargetSeq = useRef(0);
   // The comments button pressed while editing: back to reading with the panel open.
   const [commentsAfterEdit, setCommentsAfterEdit] = useState(false);
@@ -763,7 +763,7 @@ export function MainLayout() {
     path?: string,
     updateUrl = true,
     isCurrent = () => true,
-    targetLine?: number,
+    target?: ReaderTarget,
   ) => {
     if (!isCurrent()) return;
     const conceptId = path ? conceptIdFromPath(path) : conceptIdFromPath(slug);
@@ -778,11 +778,11 @@ export function MainLayout() {
     setActiveTab('wiki');
     setCommentsAfterEdit(false);
     setReaderScroll(null);
-    if (targetLine !== undefined) {
+    if (target) {
       readerTargetSeq.current += 1;
-      setReaderTargetLine({ path: repoPath, line: targetLine, seq: readerTargetSeq.current });
+      setReaderTarget({ path: repoPath, ...target, seq: readerTargetSeq.current });
     } else {
-      setReaderTargetLine(null);
+      setReaderTarget(null);
     }
     persistedPageBody.current = null;
     externalConflictNotified.current = false;
@@ -1169,12 +1169,12 @@ export function MainLayout() {
     const ws = activeWorkspace;
     if (!ws) return;
     const currentPath = activeView?.kind === 'page' ? (activeView.path ?? conceptPath(activeView.slug)) : null;
-    const resolved = resolveWikilinkPath(raw, activeFlatPages, currentPath);
+    const { page, heading } = parseWikilink(raw);
+    const resolved = !page && heading ? currentPath : resolveWikilinkPath(raw, activeFlatPages, currentPath);
     if (resolved) {
-      await selectPage(ws, conceptIdFromPath(resolved), resolved);
+      await selectPage(ws, conceptIdFromPath(resolved), resolved, true, undefined, heading ? { heading } : undefined);
       return;
     }
-    const { page } = parseWikilink(raw);
     if (!page) return;
     if (!isLocalSpace(ws)) {
       setMessage({ text: `Page "${page}" not found`, type: 'error' });
@@ -1611,6 +1611,7 @@ export function MainLayout() {
   const handleDoneEditing = async (options?: { openComments?: boolean }): Promise<boolean> => {
     if (pageEditorRef.current && !(await pageEditorRef.current.flush())) return false;
     if (activeView?.kind === 'page') {
+      setReaderTarget(null);
       setReaderScroll({ path: activeView.path ?? '', top: pageEditorRef.current?.scrollTop() ?? 0 });
     }
     if (options?.openComments) setCommentsAfterEdit(true);
@@ -1795,6 +1796,7 @@ export function MainLayout() {
         ? (agentPageDiff?.new_content ?? activeView.content.body)
         : activeView.content.body
     : '';
+  const jump = readerTarget?.path === activePagePath && versionSelection.kind === 'working' ? readerTarget : null;
   const viewedPageMissing = versionSelection.kind === 'upstream'
     ? workingPageDiff?.old_content === null
     : versionSelection.kind === 'agent'
@@ -2170,7 +2172,7 @@ export function MainLayout() {
                     workspaceSlug={activeWorkspace.slug}
                     journal={activeFeatures.journal}
                     onOpenPage={(path, line) => {
-                      void selectPage(activeWorkspace, conceptIdFromPath(path), path, true, undefined, line);
+                      void selectPage(activeWorkspace, conceptIdFromPath(path), path, true, undefined, line === undefined ? undefined : { line });
                     }}
                     onToggleTask={toggleTaskInPage}
                     onSetTaskStatus={setTaskStatusInPage}
@@ -2309,10 +2311,16 @@ export function MainLayout() {
                       editedAt: activeView.content.edited_at,
                     } : undefined}
                     initialScrollTop={readerScroll && readerScroll.path === (activeView.path ?? '') ? readerScroll.top : undefined}
-                    targetLine={readerTargetLine && readerTargetLine.path === (activeView.path ?? '') ? {
-                      line: Math.max(1, readerTargetLine.line - renderedLineOffset(viewedPageBody, renderBody(viewedPageBody)) + 1),
-                      seq: readerTargetLine.seq,
-                    } : undefined}
+                    target={jump && 'line' in jump ? {
+                      line: Math.max(1, jump.line - renderedLineOffset(viewedPageBody, renderBody(viewedPageBody)) + 1),
+                      seq: jump.seq,
+                    } : jump ?? undefined}
+                    onHeadingIssue={(heading, issue) => setMessage({
+                      type: 'error',
+                      text: issue === 'ambiguous'
+                        ? t('More than one heading matches “{heading}”.', { heading })
+                        : t('Heading “{heading}” was not found.', { heading }),
+                    })}
                     readOnlyLabel={versionSelection.kind !== 'working' ? readonlyVersionLabel : undefined}
                     readOnlyDotColor={versionSelection.kind === 'upstream' ? C.purple : C.blue}
                     missingMessage={viewedPageMissing

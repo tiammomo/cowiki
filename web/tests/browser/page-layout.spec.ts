@@ -113,6 +113,32 @@ async function positions(page: Page, rootSelector: string, markers = MARKERS) {
   }, { rootSelector, markers });
 }
 
+test('wikilinks jump to unique headings across pages and within the reader', async ({ page }) => {
+  const filler = 'Another paragraph.\n\n'.repeat(42);
+  const guide = [
+    '# Guide', '[[#Café|Go down]]', '[[#Missing|Missing link]]', '[[#Twice|Duplicate link]]',
+    '## Twice', '## Twice', filler, '## **Cafe\u0301**', '[[#Guide|Go up]]', filler,
+  ].join('\n\n');
+  await setup(page, '[[Guide#CAFÉ|See details]]', [['Guide', guide]]);
+  await page.goto(origin + '/personal/Doc');
+  const article = page.locator('article');
+  const jump = async (name: string) => article.getByRole('link', { name, exact: true }).click();
+  await jump('See details');
+  const destination = article.getByRole('heading', { name: 'Cafe\u0301' });
+  await expect(destination).toBeInViewport();
+  await expect(destination).toHaveClass(/reader-target-line/);
+  await jump('Go up');
+  await expect(article.getByRole('heading', { name: 'Guide' })).toBeInViewport();
+  await jump('Go down');
+  await expect(destination).toBeInViewport();
+  await jump('Go up');
+  await jump('Missing link');
+  await expect(page.getByText('Heading “Missing” was not found.')).toBeVisible();
+  await jump('Duplicate link');
+  await expect(page.getByText('More than one heading matches “Twice”.')).toBeVisible();
+  await expect(article.locator('.reader-target-line')).toHaveCount(0);
+});
+
 test('clicking to edit leaves every line where it was', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await setup(page, BODY);

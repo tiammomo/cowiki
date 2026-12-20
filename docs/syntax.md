@@ -60,7 +60,8 @@ Legend: ✅ supported · 👁 shown, not specially handled · ⏳ planned · ✖
 | `[[Page]]`, `[[folder/Page]]` | ✅ | Resolved like Obsidian: by file name anywhere; a file next to the linking page wins, then the shortest path. |
 | `\[[Page]]` | ✅ | Shows `[[Page]]` as literal text. It creates no backlink or import warning and stays unchanged when the page is renamed. |
 | `[[Page\|alias]]` | ✅ | Shows the alias. |
-| `[[Page#Heading]]`, `[[Page#^block]]` | ✅ | Opens the page; jumping to the heading or block is ⏳. |
+| `[[Page#Heading]]`, `[[#Heading]]` | ✅ | The Space reader scrolls to a unique matching heading and highlights it. Missing or duplicate headings show a message. |
+| `[[Page#^block]]` | 👁 | Opens the page. Jumping to the block is ⏳. |
 | `![[image.png]]`, `![[image.png\|300]]` | ✅ | Images from the Space's attachments. |
 | `![[Note]]` (note embed) | 👁 | Shown as a link (`↪ Note`); transclusion is ⏳. |
 | `^block-id` at the end of a line | ✅ | Hidden in the reader. |
