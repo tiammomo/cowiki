@@ -137,7 +137,8 @@ fn write_portable_cloud_link(root: &Path, link: &CloudLink) -> Result<(), String
 
 fn ignore_portable_cloud_link(root: &Path) -> Result<(), String> {
     let repository = Repository::open(root).map_err(|error| error.to_string())?;
-    let filename = repository.path().join("info").join("exclude");
+    // Linked worktrees share info/exclude with the primary checkout.
+    let filename = repository.commondir().join("info").join("exclude");
     if let Some(parent) = filename.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -497,9 +498,6 @@ impl LocalEngine {
                 Repository::init_opts(&local_path, &options).map_err(git_repository_error)?
             }
         };
-        if portable_cloud_link_path(&local_path).is_file() {
-            ignore_portable_cloud_link(&local_path)?;
-        }
         ensure_local_main(&repo)?;
         prepare_okf_repository(&repo, &local_path)?;
 
@@ -2330,13 +2328,53 @@ fn commit_initial_okf_indexes(repo: &Repository, root: &Path) -> Result<(), Stri
     Ok(())
 }
 
+fn on_local_main(repo: &Repository) -> Result<bool, String> {
+    let head = repo.find_reference("HEAD").map_err(|e| e.to_string())?;
+    Ok(head.symbolic_target() == Some("refs/heads/main"))
+}
+
+// A detached HEAD can bypass libgit2's check for a branch in use. Check the
+// primary checkout and siblings before changing HEAD or preparing the Space.
+fn ensure_main_available(repo: &Repository) -> Result<(), String> {
+    let check = |other: &Repository| {
+        if !other.is_bare() && on_local_main(other)? {
+            return Err(
+                "Another Git checkout is using main. CoWiki needs this branch for the editable \
+                 Draft. Open the folder using main or switch the other worktree to a different \
+                 branch and try again."
+                    .to_string(),
+            );
+        }
+        Ok(())
+    };
+    if repo.is_worktree() {
+        let primary = Repository::open(repo.commondir()).map_err(|e| e.to_string())?;
+        check(&primary)?;
+    }
+    let names = repo.worktrees().map_err(|e| e.to_string())?;
+    for name in names.iter() {
+        let name = name.ok_or("Cannot check a Git worktree with a non-UTF-8 name")?;
+        let other = repo
+            .find_worktree(name)
+            .and_then(|tree| Repository::open_from_worktree(&tree))
+            .map_err(|e| format!("Cannot check Git worktree '{name}': {e}"))?;
+        check(&other)?;
+    }
+    Ok(())
+}
+
 fn ensure_local_main(repo: &Repository) -> Result<(), String> {
-    let current_branch = repo
-        .head()
-        .ok()
-        .filter(|head| head.is_branch())
-        .and_then(|head| head.shorthand().map(str::to_string));
-    if current_branch.as_deref() == Some("main") {
+    let on_main = on_local_main(repo)?;
+    if !on_main {
+        ensure_main_available(repo)?;
+    }
+    if let Some(root) = repo
+        .workdir()
+        .filter(|root| portable_cloud_link_path(root).is_file())
+    {
+        ignore_portable_cloud_link(root)?;
+    }
+    if on_main {
         return Ok(());
     }
 
@@ -4611,14 +4649,17 @@ mod tests {
             .is_none());
     }
 
-    #[test]
-    fn linked_git_worktree_can_be_migrated_without_indexing_its_git_file() {
-        let temp = tempfile::tempdir().unwrap();
+    fn linked_repository(
+        temp: &tempfile::TempDir,
+        branch: &str,
+    ) -> (Repository, std::path::PathBuf) {
         let main = temp.path().join("main");
         let linked = temp.path().join("linked");
         std::fs::create_dir_all(&main).unwrap();
         std::fs::write(main.join("legacy.md"), "# Legacy\n").unwrap();
-        let repo = git2::Repository::init(&main).unwrap();
+        let mut options = git2::RepositoryInitOptions::new();
+        options.initial_head(branch);
+        let repo = Repository::init_opts(&main, &options).unwrap();
         let mut index = repo.index().unwrap();
         index.add_path(std::path::Path::new("legacy.md")).unwrap();
         index.write().unwrap();
@@ -4629,13 +4670,100 @@ mod tests {
             .unwrap();
         drop(tree);
         repo.worktree("linked", &linked, None).unwrap();
-        drop(repo);
+        (repo, linked)
+    }
+
+    #[test]
+    fn linked_git_worktree_can_be_migrated_without_indexing_its_git_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let (primary, linked) = linked_repository(&temp, "topic");
+        let original = primary.head().unwrap().target();
         assert!(linked.join(".git").is_file());
 
         let engine = LocalEngine::open(&temp.path().join("metadata")).unwrap();
         let space = engine.add_space("Linked", "linked", &linked).unwrap();
         assert!(linked.join("index.md").is_file());
         assert_eq!(engine.commit_count(&space.slug).unwrap(), 2);
+        let repo = Repository::open(&linked).unwrap();
+        assert_eq!(repo.head().unwrap().shorthand(), Some("main"));
+        assert!(repo
+            .index()
+            .unwrap()
+            .get_path(std::path::Path::new(".git"), 0)
+            .is_none());
+        assert_eq!(primary.head().unwrap().target(), original);
+        assert_eq!(primary.head().unwrap().shorthand(), Some("topic"));
+    }
+
+    #[test]
+    fn linked_worktree_keeps_the_portable_cloud_link_out_of_git() {
+        let temp = tempfile::tempdir().unwrap();
+        let (primary, linked) = linked_repository(&temp, "topic");
+        std::fs::create_dir(linked.join(".cowiki")).unwrap();
+        std::fs::write(linked.join(".cowiki/cloud.json"), "{}").unwrap();
+        let engine = LocalEngine::open(&temp.path().join("metadata")).unwrap();
+        engine.add_space("Linked", "linked", &linked).unwrap();
+        let exclude = std::fs::read_to_string(primary.commondir().join("info/exclude")).unwrap();
+        assert!(exclude.lines().any(|line| line == ".cowiki/cloud.json"));
+        let repo = Repository::open(&linked).unwrap();
+        let path = std::path::Path::new(".cowiki/cloud.json");
+        assert!(repo.index().unwrap().get_path(path, 0).is_none());
+        assert!(repo.status_should_ignore(path).unwrap());
+    }
+
+    #[test]
+    fn linked_worktree_import_never_takes_main_from_another_checkout() {
+        for detached in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let (primary, linked) = linked_repository(&temp, "main");
+            let repo = Repository::open(&linked).unwrap();
+            let original = primary.head().unwrap().target().unwrap();
+            if detached {
+                repo.set_head_detached(original).unwrap();
+            }
+            let head = std::fs::read(repo.path().join("HEAD")).unwrap();
+            let git_file = std::fs::read(linked.join(".git")).unwrap();
+            let exclude = primary.commondir().join("info/exclude");
+            let original_exclude = std::fs::read(&exclude).ok();
+            std::fs::create_dir(linked.join(".cowiki")).unwrap();
+            std::fs::write(linked.join(".cowiki/cloud.json"), "{}").unwrap();
+            let engine = LocalEngine::open(&temp.path().join("metadata")).unwrap();
+            let error = engine.add_space("Linked", "linked", &linked).unwrap_err();
+            assert!(error.contains("Open the folder using main"), "{error}");
+            assert!(engine.list_spaces().unwrap().is_empty());
+            assert_eq!(primary.head().unwrap().target(), Some(original));
+            assert_eq!(std::fs::read(repo.path().join("HEAD")).unwrap(), head);
+            assert_eq!(std::fs::read(linked.join(".git")).unwrap(), git_file);
+            assert_eq!(std::fs::read(&exclude).ok(), original_exclude);
+            assert!(!repo.path().join("info/exclude").exists());
+            for root in [primary.workdir().unwrap(), linked.as_path()] {
+                assert!(!root.join("index.md").exists());
+                assert_eq!(
+                    std::fs::read_to_string(root.join("legacy.md")).unwrap(),
+                    "# Legacy\n"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_linked_checkout_can_also_own_main() {
+        let temp = tempfile::tempdir().unwrap();
+        let (primary, linked) = linked_repository(&temp, "topic");
+        let main = temp.path().join("other");
+        primary.worktree("main", &main, None).unwrap();
+        let original = primary.head().unwrap().target();
+        let engine = LocalEngine::open(&temp.path().join("metadata")).unwrap();
+        for root in [primary.workdir().unwrap(), linked.as_path()] {
+            let error = engine.add_space("Test", "test", root).unwrap_err();
+            assert!(error.contains("Open the folder using main"), "{error}");
+            assert!(!root.join("index.md").exists());
+        }
+        assert_eq!(primary.head().unwrap().shorthand(), Some("topic"));
+        assert_eq!(primary.head().unwrap().target(), original);
+        assert!(engine.list_spaces().unwrap().is_empty());
+        engine.add_space("Main", "main", &main).unwrap();
+        assert!(main.join("index.md").is_file());
     }
 
     #[test]

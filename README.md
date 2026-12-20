@@ -72,6 +72,10 @@ Markdown and Git are the source of truth. SQLite only stores a rebuildable
 local search and backlink index. You can open the same files in another
 editor, use normal Git tools, or leave CoWiki without exporting anything.
 
+The desktop app uses `main` for the editable Draft. If another Git worktree
+already has `main` checked out, open that folder or switch that worktree to
+a different branch before importing this one.
+
 CoWiki aligns Spaces with [Open Knowledge Format v0.1](docs/okf-v0.1.md) and
 preserves frontmatter fields it does not understand.
 Pages use Obsidian's Markdown syntax and read Logseq's tasks, flashcards
