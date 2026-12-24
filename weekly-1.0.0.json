@@ -1,0 +1,17 @@
+{
+  "id": "example.weekly",
+  "version": "1.0.0",
+  "api": 0,
+  "permissions": ["tasks.read"],
+  "entry": {
+    "id": "preview",
+    "label": "预览本周复盘",
+    "title": "本周复盘",
+    "blocks": [
+      { "type": "tasks", "status": "done", "completed": "this-week", "groupBy": "date" },
+      { "type": "heading", "text": "收获" },
+      { "type": "heading", "text": "问题" },
+      { "type": "heading", "text": "下周" }
+    ]
+  }
+}
