@@ -9,9 +9,9 @@
     "title": "本周复盘 · 按笔记",
     "blocks": [
       { "type": "tasks", "status": "done", "completed": "this-week", "groupBy": "source" },
-      { "type": "heading", "text": "收获" },
-      { "type": "heading", "text": "问题" },
-      { "type": "heading", "text": "下周" }
+      { "type": "heading", "text": "收获", "hint": "什么做法值得保留？" },
+      { "type": "heading", "text": "问题", "hint": "哪一步最费时间？" },
+      { "type": "heading", "text": "下周", "hint": "先做哪一件事？" }
     ]
   }
 }

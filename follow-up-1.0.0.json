@@ -1,0 +1,17 @@
+{
+  "id": "example.follow-up",
+  "version": "1.0.0",
+  "api": 0,
+  "permissions": ["tasks.read"],
+  "entry": {
+    "id": "list",
+    "label": "跨笔记待办",
+    "title": "跨笔记待办",
+    "blocks": [
+      { "type": "heading", "text": "进行中" },
+      { "type": "tasks", "status": "doing", "groupBy": "source" },
+      { "type": "heading", "text": "待处理" },
+      { "type": "tasks", "status": "todo", "groupBy": "source" }
+    ]
+  }
+}
