@@ -2,11 +2,12 @@
 
 给 [CoWiki #234](https://github.com/CoWikiAI/cowiki/issues/234) 的独立插件。每份 JSON 既是源码，也是完整安装包。可以用文本编辑器改，保存后直接安装。这里没有 CoWiki 的私有源码、构建脚本或运行时依赖。
 
-- [跨笔记待办](follow-up-1.0.0.json)
+- [今日重点](focus-1.0.0.json)（需要支持今天和逾期筛选的新版客户端）
+- [待办整理](follow-up-1.0.1.json)
 - [周复盘 1.0.0 按日期分组](weekly-1.0.0.json)
 - [周复盘 1.1.0 按笔记分组](weekly-1.1.0.json)
 - [四条示例任务](产品调研.md)
-- [公开接口说明](https://github.com/tiammomo/cowiki/blob/1446e5081ef59a9cbf8ef6a96ff55cfc0fcd6a40/docs/local-preview-plugins.md)
+- [公开接口说明](https://github.com/tiammomo/cowiki/blob/1847cc14d21fe2294eac3c8439eb6eb179c5269c/docs/local-preview-plugins.md)
 
 ## 用同一个桌面客户端试两版周复盘
 
@@ -19,13 +20,21 @@
 5. 回到第一个 Space，选择 [1.1.0](weekly-1.1.0.json)，点[替换并撤销所有授权](checks/11-replace.png)。重新允许读取任务，确认标题变成「本周复盘 · 按笔记」，同一篇笔记下的任务归到一组。第二个 Space 需要重新授权。
 6. 点「停用」后入口消失。点「卸载」移除本机安装包。日记、任务和闪卡仍然可用。
 
-## 用同一接口做跨笔记待办
+## 待办整理
 
-开会前想知道手头还在推进什么、哪件事还没开始，可以装 [follow-up-1.0.0.json](follow-up-1.0.0.json)。这个包只用同一个 `tasks.read` 权限，查询 `doing` 和 `todo`，不加日期条件。
+开会前想知道手头还在推进什么、哪件事还没开始，可以装 [follow-up-1.0.1.json](follow-up-1.0.1.json)。这个包只用同一个 `tasks.read` 权限，查询 `doing` 和 `todo`，不加日期条件。
 
-在一个新的测试 Space 放入[产品调研](产品调研.md)和[设计评审](设计评审.md)。安装并授权后点击「跨笔记待办」，预期看到[一条进行中和两条待办](checks/22-follow.png)，按来源笔记分组。两条没有日期的 Logseq 任务也会出现。点来源，分别跳到[设计评审](checks/23-source.png)和[产品调研](checks/24-source.png)。
+在一个新的测试 Space 放入[产品调研](产品调研.md)和[设计评审](设计评审.md)。安装并授权后点击「待办整理」，预期看到[一条进行中和两条待办](checks/22-follow.png)，按来源笔记分组。两条没有日期的 Logseq 任务也会出现。点来源，分别跳到[设计评审](checks/23-source.png)和[产品调研](checks/24-source.png)。
 
-## 本机验收记录
+1.0.1 只调整了名称。已装过 1.0.0 的用户可以用同一 ID 替换，替换后需要重新授权。
+
+## 今日重点
+
+如果只想看已经逾期、今天要做的待办，选 [今日重点](focus-1.0.0.json)。它用两个任务块分别查询 `overdue` 和 `today`，只收录 `todo`。想看进行中或未标日期的任务，请用「待办整理」。
+
+这份示例需要支持 `bucket` 字段的[新版客户端](https://github.com/tiammomo/cowiki/commit/1847cc14d21fe2294eac3c8439eb6eb179c5269c)，旧版不支持。可以在安装预览中点「试用示例」，用示例任务查看效果。试用不读取笔记。安装并授权后，从侧栏打开报告，点任务回到原文。
+
+## 历史验收记录
 
 2026-12-24，在 Linux x86_64 上运行嵌入生产前端的 Tauri 桌面程序，使用独立用户目录、三个临时 Space、WebKitGTK 和 Xvfb。通过系统文件选择器安装。两个插件、三份安装包都使用同一份可执行文件。记录来自实际桌面进程，仍欢迎其他人独立复现。
 

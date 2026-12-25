@@ -1,0 +1,17 @@
+{
+  "id": "example.focus",
+  "version": "1.0.0",
+  "api": 0,
+  "permissions": ["tasks.read"],
+  "entry": {
+    "id": "focus",
+    "title": "今日重点",
+    "label": "今日重点",
+    "blocks": [
+      { "type": "heading", "text": "已逾期" },
+      { "type": "tasks", "status": "todo", "bucket": "overdue" },
+      { "type": "heading", "text": "今天" },
+      { "type": "tasks", "status": "todo", "bucket": "today" }
+    ]
+  }
+}
